@@ -7,9 +7,10 @@
 ```bash
 cp .env.example .env        # задайте SECRET_KEY, ENCRYPTION_KEY, FIRST_ADMIN_EMAIL
 python -m .venv/venv && source .venv/bin/activate
+cd frontend && npm install && npm run dev
 docker compose up --build
 ```
-- API: http://localhost:8000 · Swagger: http://localhost:8000/docs · Health: `/health`
+- API: http://localhost:8080 · Swagger: http://localhost:8000/docs · Health: `/health`
 - Користувач, який зареєструється з `FIRST_ADMIN_EMAIL`, отримує роль ADMIN.
 
 ## Тести
