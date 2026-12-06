@@ -629,6 +629,58 @@ select:focus-visible {
   font-size: 14px;
 }
 
+/* ───────── Повідомлення в формах ───────── */
+.notice {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border-left: 4px solid var(--ink-3);
+  background: var(--tint);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.notice p {
+  margin: 0 0 8px;
+}
+.notice p:last-child {
+  margin-bottom: 0;
+}
+.notice--ok {
+  border-left-color: var(--add);
+  background: #e9f6ef;
+  color: #14583a;
+}
+.notice--warn {
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+  color: #6b4a07;
+}
+.notice__sub {
+  font-size: 13px;
+}
+.notice__done {
+  margin: 0;
+  color: var(--add);
+  font-weight: 500;
+  font-size: 14px;
+}
+.captcha {
+  min-height: 78px;
+}
+.field__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.field__aside {
+  font-size: 13px;
+  font-weight: 400;
+}
+.chip--warn {
+  border-color: #ecd9a8;
+  background: var(--warn-soft);
+  color: #6b4a07;
+}
+
 /* ───────── Фільтри ───────── */
 .filters {
   display: flex;

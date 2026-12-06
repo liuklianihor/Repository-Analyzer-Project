@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.container import Container
+from app.infrastructure.db.migrate import apply_light_migrations
 from app.infrastructure.db.models import Base
 from app.presentation.errors import register_error_handlers
 from app.presentation.routers import admin, auth, repositories, stats
@@ -18,7 +19,8 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        Base.metadata.create_all(container.engine)  # TODO: замінити на Alembic-міграції
+        apply_light_migrations(container.engine)  # додає нові колонки в існуючі таблиці
+        Base.metadata.create_all(container.engine) 
         yield
 
     app = FastAPI(

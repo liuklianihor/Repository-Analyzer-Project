@@ -9,7 +9,17 @@ export interface User {
   name: string
   role: Role
   is_active: boolean
+  email_verified: boolean
   created_at: string
+}
+
+export interface CaptchaConfig {
+  enabled: boolean
+  site_key: string | null
+}
+
+export interface Message {
+  message: string
 }
 
 export interface TokenResponse {

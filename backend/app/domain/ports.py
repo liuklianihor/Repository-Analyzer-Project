@@ -4,7 +4,7 @@ from typing import Callable, Iterator, Protocol
 
 from .entities import (
     AnalysisFilter, AnalysisSessionInfo, CommitItem, CommitRecord, GHCommit, GHPullRequest, GHRepository,
-    PullRequestRecord, RepositoryEntity, Role, SyncJob, User,
+    EmailToken, Mail, PullRequestRecord, RepositoryEntity, Role, SyncJob, TokenPurpose, User,
 )
 from .reports import ReportData
 
@@ -19,7 +19,10 @@ class UserStore(Protocol):
     def get(self, user_id: int) -> User | None: ...
     def get_by_email(self, email: str) -> User | None: ...
     def list(self) -> list[User]: ...
-    def update(self, user_id: int, role: Role | None = None, is_active: bool | None = None) -> User | None: ...
+    def update(
+        self, user_id: int, role: Role | None = None, is_active: bool | None = None,
+        email_verified: bool | None = None, password_hash: str | None = None,
+    ) -> User | None: ...
 
 
 class RepositoryStore(Protocol):
@@ -92,6 +95,7 @@ class TokenCipher(Protocol):
 class PasswordHasher(Protocol):
     def hash(self, password: str) -> str: ...
     def verify(self, password: str, password_hash: str) -> bool: ...
+    def verify_dummy(self, password: str) -> None: ...  # фіктивна перевірка для вирівнювання часу
 
 
 class TokenIssuer(Protocol):
@@ -101,3 +105,29 @@ class TokenIssuer(Protocol):
 
 class ReportRenderer(Protocol):
     def render(self, data: ReportData, fmt: str) -> bytes: ...
+
+
+class EmailTokenStore(Protocol):
+    def add(self, user_id: int, purpose: TokenPurpose, token_hash: str, expires_at: datetime) -> EmailToken: ...
+    def find(self, token_hash: str, purpose: TokenPurpose) -> EmailToken | None: ...
+    def mark_used(self, token_id: int, at: datetime) -> None: ...
+    def delete_unused(self, user_id: int, purpose: TokenPurpose) -> None: ...
+    def last_created_at(self, user_id: int, purpose: TokenPurpose) -> datetime | None: ...
+
+
+class LoginAttemptStore(Protocol):
+    """Невдалі спроби входу за e-mail (незалежно від того, чи існує такий користувач)."""
+
+    def record_failure(self, email: str, at: datetime) -> None: ...
+    def failures_since(self, email: str, since: datetime) -> list[datetime]: ...  # за зростанням часу
+    def clear(self, email: str) -> None: ...
+
+
+class Mailer(Protocol):
+    def send(self, mail: Mail) -> None: ...  # не кидає винятків: помилки лише логуються
+
+
+class CaptchaVerifier(Protocol):
+    enabled: bool
+
+    def verify(self, token: str | None, remote_ip: str | None = None) -> bool: ...

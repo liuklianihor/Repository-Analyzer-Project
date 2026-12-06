@@ -6,13 +6,19 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.application import admin, auth, repositories, stats, sync
+from app.application.auth import LoginPolicy
+from app.application.mails import MailPolicy
+from app.application.email_tokens import MailIssuer
 from app.application.reports import ExportReport
 from app.config import Settings
 from app.domain.ports import GitHubGatewayFactory
 from app.infrastructure.db.session import make_engine, make_session_factory
+from app.infrastructure.captcha.recaptcha import NullCaptcha, RecaptchaVerifier
 from app.infrastructure.db.stores import (
-    SqlDataStore, SqlHistoryStore, SqlRepositoryStore, SqlUnitOfWork, SqlUserStore,
+    SqlDataStore, SqlEmailTokenStore, SqlHistoryStore, SqlLoginAttemptStore, SqlRepositoryStore, SqlUnitOfWork,
+    SqlUserStore,
 )
+from app.infrastructure.mail.senders import ConsoleMailer, SmtpMailer
 from app.infrastructure.github.client import GitHubHttpClient
 from app.infrastructure.reports.renderer import ReportRenderer
 from app.infrastructure.security.services import BcryptPasswordHasher, FernetTokenCipher, JwtService
@@ -28,6 +34,8 @@ class Container:
     hasher: BcryptPasswordHasher
     tokens: JwtService
     renderer: ReportRenderer
+    mailer: object  # Mailer
+    captcha: object  # CaptchaVerifier
 
     @classmethod
     def from_settings(cls, s: Settings) -> "Container":
@@ -43,6 +51,14 @@ class Container:
             settings=s, engine=engine, session_factory=make_session_factory(engine), gateways=gateways,
             cipher=FernetTokenCipher(s.encryption_key, s.secret_key), hasher=BcryptPasswordHasher(),
             tokens=JwtService(s.secret_key, s.jwt_expire_minutes), renderer=ReportRenderer(),
+            mailer=(
+                SmtpMailer(s.smtp_host, s.smtp_port, s.smtp_user, s.smtp_password, s.smtp_from)
+                if s.smtp_host else ConsoleMailer()
+            ),
+            captcha=(
+                RecaptchaVerifier(s.recaptcha_secret_key, s.recaptcha_verify_url)
+                if s.recaptcha_secret_key else NullCaptcha()
+            ),
         )
 
 
@@ -54,8 +70,21 @@ class UseCases:
         data, history, uow = SqlDataStore(session), SqlHistoryStore(session), SqlUnitOfWork(session)
         days = c.settings.inactivity_days
 
-        self.register = auth.RegisterUser(users, c.hasher, uow, c.settings.first_admin_email)
-        self.login = auth.LoginUser(users, c.hasher, c.tokens)
+        email_tokens, attempts = SqlEmailTokenStore(session), SqlLoginAttemptStore(session)
+        issuer = MailIssuer(email_tokens, MailPolicy(
+            c.settings.frontend_url, c.settings.activation_token_minutes,
+            c.settings.password_reset_token_minutes, c.settings.email_cooldown_seconds,
+        ))
+        self.captcha = c.captcha
+        self.register = auth.RegisterUser(users, c.hasher, c.captcha, issuer, uow, c.settings.first_admin_email)
+        self.activate = auth.ActivateAccount(users, email_tokens, uow)
+        self.resend_activation = auth.ResendActivation(users, issuer, uow)
+        self.request_reset = auth.RequestPasswordReset(users, issuer, uow)
+        self.reset_password = auth.ResetPassword(users, email_tokens, attempts, c.hasher, uow)
+        self.login = auth.LoginUser(
+            users, c.hasher, c.tokens, attempts, uow,
+            LoginPolicy(c.settings.login_max_attempts, c.settings.login_lockout_minutes),
+        )
         self.authenticate = auth.AuthenticateUser(users, c.tokens)
 
         self.connect_repository = repositories.ConnectRepository(repos, c.gateways, c.cipher, uow)

@@ -9,7 +9,7 @@ interface AuthState {
   user: User | null
   loading: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (name: string, email: string, password: string) => Promise<void>
+  register: (name: string, email: string, password: string, captchaToken: string | null) => Promise<void>
   logout: () => void
   hasRole: (...roles: Role[]) => boolean
 }
@@ -47,13 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user)
   }, [])
 
-  const register = useCallback(
-    async (name: string, email: string, password: string) => {
-      await api('/auth/register', { method: 'POST', body: { name, email, password }, auth: false })
-      await login(email, password)
-    },
-    [login],
-  )
+  // Після реєстрації вхід недоступний, доки e-mail не підтверджено, тому автоматичного логіну немає.
+  const register = useCallback(async (name: string, email: string, password: string, captchaToken: string | null) => {
+    await api('/auth/register', {
+      method: 'POST',
+      body: { name, email, password, captcha_token: captchaToken },
+      auth: false,
+    })
+  }, [])
 
   const value = useMemo<AuthState>(
     () => ({ user, loading, login, register, logout, hasRole: (...roles) => !!user && roles.includes(user.role) }),

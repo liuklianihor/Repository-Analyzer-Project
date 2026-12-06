@@ -1,11 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import type {
-  ActivityPoint, Alert, Comparison, CommitPage, ConnectResponse, ContributorStat, Filters, FilterOptions,
+  ActivityPoint, Alert, CaptchaConfig, Comparison, CommitPage, ConnectResponse, ContributorStat, Filters, FilterOptions,
   GroupBy, Heatmap, HistoryItem, PullRequestStats, Repository, Role, Summary, SyncJob, SyncStatusResponse, User,
 } from './types'
 
-const ACTIVE_JOB_MAX_AGE_MS = 2 * 60 * 60 * 1000 // завислі завдання не вважаються активними
+const ACTIVE_JOB_MAX_AGE_MS = 2 * 60 * 60 * 1000 // як і на бекенді: «завислі» завдання не вважаються активними
 
 export function isJobActive(job: SyncJob | null | undefined): boolean {
   if (!job || (job.status !== 'RUNNING' && job.status !== 'WAITING_RATE_LIMIT')) return false
@@ -138,3 +138,11 @@ export function useChangeStatus() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
   })
 }
+
+// ---------- публічні налаштування ----------
+export const useCaptchaConfig = () =>
+  useQuery({
+    queryKey: ['captcha-config'],
+    queryFn: () => api<CaptchaConfig>('/auth/captcha-config', { auth: false }),
+    staleTime: Infinity,
+  })

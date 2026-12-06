@@ -6,13 +6,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.domain.entities import (
-    AnalysisFilter, AnalysisSessionInfo, CommitItem, CommitRecord, GHCommit, GHPullRequest, PRState,
-    PullRequestRecord, RepositoryEntity, Role, SyncJob, SyncStatus, User, utcnow,
+    AnalysisFilter, AnalysisSessionInfo, CommitItem, CommitRecord, EmailToken, GHCommit, GHPullRequest, PRState,
+    PullRequestRecord, RepositoryEntity, Role, SyncJob, SyncStatus, TokenPurpose, User, utcnow,
 )
 
 from .models import (
     AccessTokenModel, AnalysisSessionModel, BranchModel, CommitBranchModel, CommitModel, ContributorModel,
-    PullRequestModel, ReportModel, RepositoryModel, SyncJobModel, UserModel,
+    EmailTokenModel, LoginAttemptModel, PullRequestModel, ReportModel, RepositoryModel, SyncJobModel, UserModel,
     UserRepositoryModel,
 )
 
@@ -34,7 +34,7 @@ class SqlUnitOfWork:
 def _user(m: UserModel) -> User:
     return User(
         id=m.id, email=m.email, name=m.name, password_hash=m.password_hash, role=Role(m.role),
-        is_active=m.is_active, created_at=m.created_at,
+        is_active=m.is_active, email_verified=m.email_verified, created_at=m.created_at,
     )
 
 
@@ -45,7 +45,7 @@ class SqlUserStore:
     def add(self, user: User) -> User:
         m = UserModel(
             email=user.email, name=user.name, password_hash=user.password_hash,
-            role=user.role.value, is_active=user.is_active,
+            role=user.role.value, is_active=user.is_active, email_verified=user.email_verified,
         )
         self.s.add(m)
         self.s.flush()
@@ -62,7 +62,10 @@ class SqlUserStore:
     def list(self) -> list[User]:
         return [_user(m) for m in self.s.scalars(select(UserModel).order_by(UserModel.id))]
 
-    def update(self, user_id: int, role: Role | None = None, is_active: bool | None = None) -> User | None:
+    def update(
+        self, user_id: int, role: Role | None = None, is_active: bool | None = None,
+        email_verified: bool | None = None, password_hash: str | None = None,
+    ) -> User | None:
         m = self.s.get(UserModel, user_id)
         if m is None:
             return None
@@ -70,6 +73,10 @@ class SqlUserStore:
             m.role = role.value
         if is_active is not None:
             m.is_active = is_active
+        if email_verified is not None:
+            m.email_verified = email_verified
+        if password_hash is not None:
+            m.password_hash = password_hash
         self.s.flush()
         return _user(m)
 
@@ -484,3 +491,73 @@ class SqlHistoryStore:
             )
             for m, owner, name, branch, login in rows
         ]
+
+
+# ---------------------------------------------------------------- one-time tokens & login attempts
+def _email_token(m: EmailTokenModel) -> EmailToken:
+    return EmailToken(
+        id=m.id, user_id=m.user_id, purpose=TokenPurpose(m.purpose), created_at=m.created_at,
+        expires_at=m.expires_at, used_at=m.used_at,
+    )
+
+
+class SqlEmailTokenStore:
+    def __init__(self, s: Session):
+        self.s = s
+
+    def add(self, user_id: int, purpose: TokenPurpose, token_hash: str, expires_at: datetime) -> EmailToken:
+        m = EmailTokenModel(user_id=user_id, purpose=purpose.value, token_hash=token_hash, expires_at=expires_at)
+        self.s.add(m)
+        self.s.flush()
+        return _email_token(m)
+
+    def find(self, token_hash: str, purpose: TokenPurpose) -> EmailToken | None:
+        m = self.s.scalar(
+            select(EmailTokenModel).where(
+                EmailTokenModel.token_hash == token_hash, EmailTokenModel.purpose == purpose.value
+            )
+        )
+        return _email_token(m) if m else None
+
+    def mark_used(self, token_id: int, at: datetime) -> None:
+        self.s.get(EmailTokenModel, token_id).used_at = at
+        self.s.flush()
+
+    def delete_unused(self, user_id: int, purpose: TokenPurpose) -> None:
+        self.s.execute(
+            delete(EmailTokenModel).where(
+                EmailTokenModel.user_id == user_id, EmailTokenModel.purpose == purpose.value,
+                EmailTokenModel.used_at.is_(None),
+            )
+        )
+
+    def last_created_at(self, user_id: int, purpose: TokenPurpose) -> datetime | None:
+        return self.s.scalar(
+            select(func.max(EmailTokenModel.created_at)).where(
+                EmailTokenModel.user_id == user_id, EmailTokenModel.purpose == purpose.value
+            )
+        )
+
+
+class SqlLoginAttemptStore:
+    PURGE_AFTER = timedelta(days=1)  # старі записи видаляються під час запису нових — таблиця не розростається
+
+    def __init__(self, s: Session):
+        self.s = s
+
+    def record_failure(self, email: str, at: datetime) -> None:
+        self.s.execute(delete(LoginAttemptModel).where(LoginAttemptModel.attempted_at < at - self.PURGE_AFTER))
+        self.s.add(LoginAttemptModel(email=email, attempted_at=at))
+        self.s.flush()
+
+    def failures_since(self, email: str, since: datetime) -> list[datetime]:
+        return list(
+            self.s.scalars(
+                select(LoginAttemptModel.attempted_at)
+                .where(LoginAttemptModel.email == email, LoginAttemptModel.attempted_at >= since)
+                .order_by(LoginAttemptModel.attempted_at)
+            )
+        )
+
+    def clear(self, email: str) -> None:
+        self.s.execute(delete(LoginAttemptModel).where(LoginAttemptModel.email == email))

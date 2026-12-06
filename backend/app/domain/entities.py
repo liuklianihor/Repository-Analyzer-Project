@@ -21,6 +21,11 @@ class SyncStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class TokenPurpose(str, Enum):
+    ACTIVATION = "ACTIVATION"
+    PASSWORD_RESET = "PASSWORD_RESET"
+
+
 class PRState(str, Enum):
     OPEN = "OPEN"
     CLOSED = "CLOSED"
@@ -34,6 +39,7 @@ class User:
     password_hash: str
     role: Role = Role.MEMBER
     is_active: bool = True
+    email_verified: bool = False
     id: int | None = None
     created_at: datetime | None = None
 
@@ -146,3 +152,24 @@ class AnalysisSessionInfo:
     date_to: date
     created_at: datetime
     reports: list[str] = field(default_factory=list)
+
+
+@dataclass
+class EmailToken:
+    """Одноразовий токен із листа. У БД зберігається лише SHA-256 від токена."""
+    id: int
+    user_id: int
+    purpose: TokenPurpose
+    created_at: datetime
+    expires_at: datetime
+    used_at: datetime | None = None
+
+    def is_valid(self, now: datetime) -> bool:
+        return self.used_at is None and self.expires_at > now
+
+
+@dataclass(frozen=True)
+class Mail:
+    to: str
+    subject: str
+    body: str

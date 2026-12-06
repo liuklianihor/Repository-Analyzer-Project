@@ -39,7 +39,7 @@ export function UsersPage() {
                   return (
                     <tr key={u.id} className={u.is_active ? '' : 'row--off'}>
                       <th scope="row">
-                        {u.name}{self && <span className="chip">це ви</span>}
+                        {u.name}{self && <span className="chip">це ви</span>}{!u.email_verified && <span className="chip chip--warn">e-mail не підтверджено</span>}
                         <div className="muted small">{u.email}</div>
                       </th>
                       <td>

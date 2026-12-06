@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -13,6 +15,34 @@ from app.infrastructure.db.session import make_session_factory
 from app.infrastructure.reports.renderer import ReportRenderer
 from app.infrastructure.security.services import BcryptPasswordHasher, FernetTokenCipher, JwtService
 from app.main import create_app
+
+
+class FakeMailer:
+    """Збирає листи в outbox замість відправки."""
+
+    def __init__(self):
+        self.outbox = []
+
+    def send(self, mail):
+        self.outbox.append(mail)
+
+    def last_to(self, email):
+        return next((m for m in reversed(self.outbox) if m.to == email), None)
+
+    def token_for(self, email):
+        mail = self.last_to(email)
+        assert mail is not None, f"листа для {email} немає"
+        return re.search(r"token=([\w\-%]+)", mail.body).group(1)
+
+
+class FakeCaptcha:
+    GOOD = "good-captcha"
+
+    def __init__(self, enabled=False):
+        self.enabled = enabled
+
+    def verify(self, token, remote_ip=None):
+        return token == self.GOOD
 
 
 class FakeGateway:
@@ -62,20 +92,28 @@ class FakeGateway:
 @pytest.fixture
 def client():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    settings = Settings(secret_key="test-secret-key-of-sufficient-length-32b", first_admin_email="admin@example.com", database_url="sqlite://")
+    settings = Settings(secret_key="test-secret-key-of-sufficient-length-32b", first_admin_email="admin@example.com", database_url="sqlite://",
+                        email_cooldown_seconds=0)
     container = Container(
         settings=settings, engine=engine, session_factory=make_session_factory(engine),
         gateways=lambda token, cb: FakeGateway(token), cipher=FernetTokenCipher("", "test"),
         hasher=BcryptPasswordHasher(), tokens=JwtService("test-secret-key-of-sufficient-length-32b"), renderer=ReportRenderer(),
+        mailer=FakeMailer(), captcha=FakeCaptcha(),
     )
     FakeGateway.stats_calls = 0
     with TestClient(create_app(container)) as c:
         yield c
 
 
+def mailer(client) -> FakeMailer:
+    return client.app.state.container.mailer
+
+
 def register_and_login(client, email, name="User"):
     r = client.post("/auth/register", json={"email": email, "name": name, "password": "password123"})
     assert r.status_code == 201, r.text
+    r = client.post("/auth/activate", json={"token": mailer(client).token_for(email)})  # активація з листа
+    assert r.status_code == 200, r.text
     r = client.post("/auth/login", json={"email": email, "password": "password123"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}

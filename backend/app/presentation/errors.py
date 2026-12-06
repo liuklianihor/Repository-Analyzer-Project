@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.domain.exceptions import DomainError, RateLimitExceededError
+from app.domain.exceptions import DomainError, RateLimitExceededError, TooManyAttemptsError
 
 STATUS = {
     "not_found": 404,
@@ -13,6 +13,10 @@ STATUS = {
     "github_unauthorized": 400,
     "rate_limit": 429,
     "github_error": 502,
+    "email_not_verified": 403,
+    "too_many_attempts": 429,
+    "invalid_token": 400,
+    "captcha_failed": 400,
 }
 
 
@@ -23,6 +27,9 @@ def register_error_handlers(app: FastAPI) -> None:
         headers = {}
         if isinstance(exc, RateLimitExceededError):
             body["reset_at"] = exc.reset_at.isoformat()
+        if isinstance(exc, TooManyAttemptsError):
+            body["retry_after"] = exc.retry_after_seconds
+            headers["Retry-After"] = str(exc.retry_after_seconds)
         if exc.code == "unauthorized":
             headers["WWW-Authenticate"] = "Bearer"
         return JSONResponse({"error": body}, status_code=STATUS.get(exc.code, 400), headers=headers)

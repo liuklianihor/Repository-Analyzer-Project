@@ -47,3 +47,33 @@ class RateLimitExceededError(GitHubError):
     def __init__(self, reset_at: datetime, message: str = ""):
         super().__init__(message or "Перевищено ліміт запитів GitHub API. Повторіть спробу пізніше.")
         self.reset_at = reset_at
+
+
+class EmailNotVerifiedError(DomainError):
+    code = "email_not_verified"
+
+    def __init__(self, message: str = "Підтвердіть e-mail: перейдіть за посиланням з листа."):
+        super().__init__(message)
+
+
+class TooManyAttemptsError(DomainError):
+    code = "too_many_attempts"
+
+    def __init__(self, retry_after_seconds: int):
+        minutes = max(1, -(-retry_after_seconds // 60))
+        super().__init__(f"Забагато невдалих спроб входу. Спробуйте знову приблизно через {minutes} хв.")
+        self.retry_after_seconds = retry_after_seconds
+
+
+class InvalidTokenError(DomainError):
+    code = "invalid_token"
+
+    def __init__(self, message: str = "Посилання недійсне, уже використане або термін його дії минув."):
+        super().__init__(message)
+
+
+class CaptchaFailedError(DomainError):
+    code = "captcha_failed"
+
+    def __init__(self, message: str = "Не вдалося підтвердити, що ви не робот. Пройдіть перевірку ще раз."):
+        super().__init__(message)

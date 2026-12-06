@@ -24,6 +24,8 @@ class UserModel(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default="MEMBER", server_default="MEMBER")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # server_default=true: уже існуючі користувачі після оновлення вважаються підтвердженими
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -164,3 +166,28 @@ class ReportModel(Base):
     session_id: Mapped[int] = mapped_column(ForeignKey("analysis_sessions.id", ondelete="CASCADE"))
     format: Mapped[str] = mapped_column(String(3))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class EmailTokenModel(Base):
+    __tablename__ = "email_tokens"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('ACTIVATION','PASSWORD_RESET')", name="ck_email_tokens_purpose"),
+        Index("idx_email_tokens_user", "user_id", "purpose"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    purpose: Mapped[str] = mapped_column(String(20))
+    token_hash: Mapped[str] = mapped_column(CHAR(64), unique=True)  # SHA-256 (hex); сам токен у БД не зберігається
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class LoginAttemptModel(Base):
+    __tablename__ = "login_attempts"
+    __table_args__ = (Index("idx_login_attempts_email_time", "email", "attempted_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255))
+    attempted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

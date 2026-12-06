@@ -10,6 +10,7 @@ class RegisterIn(BaseModel):
     email: EmailStr
     name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=8, max_length=128)
+    captcha_token: str | None = Field(default=None, description="Токен віджета reCAPTCHA")
 
 
 class LoginIn(BaseModel):
@@ -23,6 +24,7 @@ class UserOut(BaseModel):
     name: str
     role: Role
     is_active: bool
+    email_verified: bool
     created_at: datetime
 
 
@@ -30,6 +32,28 @@ class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+class TokenIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
+class EmailIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class MessageOut(BaseModel):
+    message: str
+
+
+class CaptchaConfigOut(BaseModel):
+    enabled: bool
+    site_key: str | None = None
 
 
 # ---- repositories

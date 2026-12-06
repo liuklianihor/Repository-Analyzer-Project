@@ -39,6 +39,23 @@ class BcryptPasswordHasher:
         except ValueError:
             return False
 
+    def verify_dummy(self, password: str) -> None:
+        """Той самий обсяг роботи, що й справжня перевірка (захист від визначення існування e-mail за часом)."""
+        try:
+            bcrypt.checkpw(password.encode()[:72], _dummy_hash())
+        except ValueError:
+            pass
+
+
+_DUMMY_HASH: bytes | None = None
+
+
+def _dummy_hash() -> bytes:
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = bcrypt.hashpw(b"dummy-password", bcrypt.gensalt())
+    return _DUMMY_HASH
+
 
 class JwtService:
     def __init__(self, secret: str, expire_minutes: int = 480, algorithm: str = "HS256"):
