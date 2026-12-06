@@ -1,25 +1,30 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: github-analytics-postgres
-    restart: unless-stopped
-
     environment:
-      POSTGRES_DB: postgres
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: randpasswd
-
+      POSTGRES_USER: ${POSTGRES_USER:-repository_analyzer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repository_analyzer}
+      POSTGRES_DB: ${POSTGRES_DB:-repository_analyzer}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     ports:
       - "5432:5432"
 
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-repository_analyzer}:${POSTGRES_PASSWORD:-repository_analyzer}@db:5432/${POSTGRES_DB:-repository_analyzer}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
 
 volumes:
-  postgres_data:
+  pgdata:
